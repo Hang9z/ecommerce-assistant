@@ -41,23 +41,23 @@ class Settings(BaseSettings):
     llm_base_url: str | None = Field(default=None, alias="LLM_BASE_URL")
     llm_api_key: str | None = Field(default=None, alias="LLM_API_KEY")
     llm_model: str | None = Field(default=None, alias="LLM_MODEL")
-    image_provider: str | None = Field(default=None, alias="IMAGE_PROVIDER")
-    image_base_url: str | None = Field(default=None, alias="IMAGE_BASE_URL")
+    image_provider: str | None = Field(default="jimeng", alias="IMAGE_PROVIDER")
+    image_base_url: str | None = Field(default="https://visual.volcengineapi.com", alias="IMAGE_BASE_URL")
     image_api_key: str | None = Field(default=None, alias="IMAGE_API_KEY")
-    image_model: str | None = Field(default=None, alias="IMAGE_MODEL")
+    image_model: str | None = Field(default="jimeng_t2i_v30", alias="IMAGE_MODEL")
     image_size: str = Field(default="1024*1024", alias="IMAGE_SIZE")
     image_workspace_id: str | None = Field(default=None, alias="IMAGE_WORKSPACE_ID")
     image_poll_interval_seconds: int = Field(default=5, alias="IMAGE_POLL_INTERVAL_SECONDS")
-    image_poll_max_attempts: int = Field(default=24, alias="IMAGE_POLL_MAX_ATTEMPTS")
-    video_provider: str | None = Field(default=None, alias="VIDEO_PROVIDER")
-    video_base_url: str | None = Field(default=None, alias="VIDEO_BASE_URL")
+    image_poll_max_attempts: int = Field(default=60, alias="IMAGE_POLL_MAX_ATTEMPTS")
+    video_provider: str | None = Field(default="jimeng", alias="VIDEO_PROVIDER")
+    video_base_url: str | None = Field(default="https://visual.volcengineapi.com", alias="VIDEO_BASE_URL")
     video_api_key: str | None = Field(default=None, alias="VIDEO_API_KEY")
-    video_model: str | None = Field(default=None, alias="VIDEO_MODEL")
+    video_model: str | None = Field(default="jimeng_t2v_v30", alias="VIDEO_MODEL")
     video_size: str = Field(default="1280*720", alias="VIDEO_SIZE")
-    video_duration: int = Field(default=2, alias="VIDEO_DURATION")
+    video_duration: int = Field(default=5, alias="VIDEO_DURATION")
     video_workspace_id: str | None = Field(default=None, alias="VIDEO_WORKSPACE_ID")
     video_poll_interval_seconds: int = Field(default=10, alias="VIDEO_POLL_INTERVAL_SECONDS")
-    video_poll_max_attempts: int = Field(default=36, alias="VIDEO_POLL_MAX_ATTEMPTS")
+    video_poll_max_attempts: int = Field(default=90, alias="VIDEO_POLL_MAX_ATTEMPTS")
 
     #核心方法是读取本地的.env文件覆盖当前对象中的变量值 
     # 推荐写成绝对路径的形式 指定固定的.env文件
@@ -109,5 +109,3 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     # print("hello")
     return Settings()
-
-
