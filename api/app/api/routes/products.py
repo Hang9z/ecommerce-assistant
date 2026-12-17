@@ -74,6 +74,12 @@ from app.schemas import (
 )
 from app.services.ad_experiment_stats import build_ad_experiment_dashboard
 from app.services.competitor_monitoring import next_check_time, run_competitor_monitor
+from app.services.generation_jobs import (
+    cancel_generation_job_record,
+    dispatch_generation_job,
+    enqueue_generation_job,
+    retry_generation_job_record,
+)
 from app.services.generated_assets import sync_generated_assets_from_creative_plans
 from app.services.inventory import InventoryAdjustmentError, adjust_inventory, create_inventory_item_for_sku
 from app.services.link_extraction import LinkExtractionError, fetch_competitor_profile
@@ -774,7 +780,26 @@ def generate_creative_plan_image(
     db: SessionDep,
     _current_user: Annotated[User, Depends(require_edit_permission)],
 ) -> GenerationJob:
-    raise HTTPException(status_code=501, detail="本阶段尚未接入，请完成后续大模型或 Agent 章节。")
+    """处理生成创意方案图片接口；完成身份、Workspace、资源归属和输入校验后返回结构化结果。"""
+    # 先完成认证、Workspace 与资源归属校验，再进入会产生副作用的服务调用。
+    get_product_or_404(db, product_id)
+    creative_plan = db.get(CreativePlan, creative_plan_id)
+    if creative_plan is None or creative_plan.product_id != product_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Creative plan not found")
+    if creative_plan.type != CreativePlanType.MAIN_IMAGE:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Creative plan is not a main image plan")
+
+    job = enqueue_generation_job(
+        db,
+        product_id=product_id,
+        creative_plan_id=creative_plan_id,
+        kind=GenerationJobKind.MAIN_IMAGE_ASSET,
+    )
+    db.commit()
+    db.refresh(job)
+    # 接口返回 202 和任务记录，实际素材生成异步执行，用户可在工作台中等待、取消或重试。
+    dispatch_generation_job(job.id, background_tasks)
+    return job
 
 
 @router.post(
@@ -789,7 +814,25 @@ def generate_creative_plan_video(
     db: SessionDep,
     _current_user: Annotated[User, Depends(require_edit_permission)],
 ) -> GenerationJob:
-    raise HTTPException(status_code=501, detail="本阶段尚未接入，请完成后续大模型或 Agent 章节。")
+    """处理生成创意方案视频接口；完成身份、Workspace、资源归属和输入校验后返回结构化结果。"""
+    # 先完成认证、Workspace 与资源归属校验，再进入会产生副作用的服务调用。
+    get_product_or_404(db, product_id)
+    creative_plan = db.get(CreativePlan, creative_plan_id)
+    if creative_plan is None or creative_plan.product_id != product_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Creative plan not found")
+    if creative_plan.type != CreativePlanType.VIDEO_SCRIPT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Creative plan is not a video script")
+
+    job = enqueue_generation_job(
+        db,
+        product_id=product_id,
+        creative_plan_id=creative_plan_id,
+        kind=GenerationJobKind.VIDEO_ASSET,
+    )
+    db.commit()
+    db.refresh(job)
+    dispatch_generation_job(job.id, background_tasks)
+    return job
 
 
 @router.post(
@@ -804,7 +847,23 @@ def retry_generation_job(
     db: SessionDep,
     _current_user: Annotated[User, Depends(require_edit_permission)],
 ) -> GenerationJob:
-    raise HTTPException(status_code=501, detail="本阶段尚未接入，请完成后续大模型或 Agent 章节。")
+    """处理重试生成任务任务接口；完成身份、Workspace、资源归属和输入校验后返回结构化结果。"""
+    # 先完成认证、Workspace 与资源归属校验，再进入会产生副作用的服务调用。
+    get_product_or_404(db, product_id)
+    job = db.get(GenerationJob, job_id)
+    if job is None or job.product_id != product_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Generation job not found")
+    if job.status in {GenerationJobStatus.PENDING, GenerationJobStatus.RUNNING}:
+        # 已在队列或执行中的任务保持幂等返回，避免用户重复点击造成多条生成请求。
+        return job
+    if job.status != GenerationJobStatus.FAILED:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only failed jobs can be retried")
+
+    retry_generation_job_record(job)
+    db.commit()
+    db.refresh(job)
+    dispatch_generation_job(job.id, background_tasks)
+    return job
 
 
 @router.post(
@@ -817,7 +876,17 @@ def cancel_generation_job(
     db: SessionDep,
     _current_user: Annotated[User, Depends(require_edit_permission)],
 ) -> GenerationJob:
-    raise HTTPException(status_code=501, detail="本阶段尚未接入，请完成后续大模型或 Agent 章节。")
+    """处理取消生成任务任务接口；完成身份、Workspace、资源归属和输入校验后返回结构化结果。"""
+    # 先完成认证、Workspace 与资源归属校验，再进入会产生副作用的服务调用。
+    get_product_or_404(db, product_id)
+    job = db.get(GenerationJob, job_id)
+    if job is None or job.product_id != product_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Generation job not found")
+    if not cancel_generation_job_record(job, reason="用户取消生成任务。"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only pending or running jobs can be cancelled")
+    db.commit()
+    db.refresh(job)
+    return job
 
 
 @router.post(

@@ -40,7 +40,7 @@ def generate_video_asset(
 
     prompt = _sanitize_video_prompt(
                 _video_prompt(creative_plan))
-    task_id = create_jimeng_video_task(prompt, settings)
+    task_id = create_jimeng_video_task(prompt, settings, creative_plan.content)
     result = poll_jimeng_video_task(task_id, settings)
     video_url = _extract_jimeng_video_url(result)
     public_path=_download_generated_video(video_url)
@@ -60,7 +60,14 @@ def generate_video_asset(
 
 # 创建jimeng视频任务
 def create_jimeng_video_task(
-    prompt:str, settings:Settings) -> str:
+    prompt:str, settings:Settings,
+    content: dict[str, Any] | None = None) -> str:
+    # 当前配置的即梦 3.0 720P 模型是文生视频模型，不接受参考图输入。
+    # 如果脚本里带有参考图，直接拒绝，避免把图片字段静默丢弃后生成错误内容。
+    if isinstance(content, dict) and _string_list(content.get("reference_images")):
+        raise VideoGenerationError(
+            "即梦文生视频模型暂不支持参考图输入（reference_images），请使用纯文生视频脚本。"
+        )
     payload = {
         "req_key": settings.video_model,
         "prompt": prompt,
@@ -108,8 +115,12 @@ def _post_jimeng_video_json(
                         content=body,headers=headers)
             response.raise_for_status()
             data = response.json()
-    except Exception as exc:
+    except httpx.HTTPStatusError as exc:
         raise VideoGenerationError(_provider_error_detail(exc.response)) from exc
+    except httpx.HTTPError as exc:
+        raise VideoGenerationError(_http_error_detail("Jimeng video request failed", exc)) from exc
+    except ValueError as exc:
+        raise VideoGenerationError(f"Jimeng video response was not valid JSON: {exc}") from exc
 
     code = data.get("code")
     if code != 10000:
@@ -119,8 +130,8 @@ def _post_jimeng_video_json(
 # 轮询jimeng视频任务
 def poll_jimeng_video_task(task_id:str,
              settings:Settings) -> dict[str,Any]:
-    max_attempts=max(settings.video_poll_max_attempts, 1)
-    interval=max(settings.video_poll_interval_seconds, 1)
+    max_attempts=max(getattr(settings, "video_poll_max_attempts", 90) or 90, 1)
+    interval=max(getattr(settings, "video_poll_interval_seconds", 10) or 10, 1)
     payload = {"req_key": settings.video_model,
                "task_id": task_id}
 

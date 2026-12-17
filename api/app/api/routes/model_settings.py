@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.routes.auth import require_edit_permission
+from app.api.routes.auth import require_edit_permission, require_view_permission
 from app.db.session import get_db
 from app.models import User
 from app.schemas import ModelSettingsRead, ModelSettingsUpdate
@@ -13,11 +13,13 @@ from app.services.model_settings import get_runtime_settings, read_model_setting
 
 router = APIRouter(prefix='/model-settings', tags=['model-settings'])
 SessionDep = Annotated[Session, Depends(get_db)]
+ViewerDep = Annotated[User, Depends(require_view_permission)]
 EditorDep = Annotated[User, Depends(require_edit_permission)]
 
 
 @router.get('', response_model=ModelSettingsRead)
-def get_model_settings(db: SessionDep, _current_user: EditorDep) -> dict:
+def get_model_settings(db: SessionDep, _current_user: ViewerDep) -> dict:
+    # 读取接口只返回脱敏后的配置，只读成员也可以查看当前模型状态。
     return read_model_settings(db)
 
 

@@ -114,8 +114,12 @@ def _post_jimeng_json(*,settings:Settings,
                         content=body,headers=headers)
             response.raise_for_status()
             data = response.json()
-    except Exception as exc:
+    except httpx.HTTPStatusError as exc:
         raise ImageGenerationError(_provider_error_detail(exc.response)) from exc
+    except httpx.HTTPError as exc:
+        raise ImageGenerationError(_http_error_detail("Jimeng image request failed", exc)) from exc
+    except ValueError as exc:
+        raise ImageGenerationError(f"Jimeng image response was not valid JSON: {exc}") from exc
 
     code = data.get("code")
     if code != 10000:
@@ -130,8 +134,10 @@ def _poll_jimeng_image_task(task_id:str,
         "req_json": json.dumps(
               {"return_url": True},
                  ensure_ascii=False),}
+    max_attempts = max(getattr(settings, "image_poll_max_attempts", 20) or 20, 1)
+    interval = max(getattr(settings, "image_poll_interval_seconds", 5) or 5, 1)
 
-    for _attempt in range(20):
+    for _attempt in range(max_attempts):
         data = _post_jimeng_json(
             settings=settings,
             action="CVSync2AsyncGetResult",
@@ -145,7 +151,7 @@ def _poll_jimeng_image_task(task_id:str,
 
         if status_value in {"failed","expired","not_found"}:
             raise ImageGenerationError(f"Jimeng image task ended with status: {status_value}")
-        time.sleep(5)
+        time.sleep(interval)
     raise ImageGenerationError("Jimeng image task timed out.")
 
 # 下载生成图片
