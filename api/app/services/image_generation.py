@@ -10,11 +10,11 @@ from app.models import CreativePlan, CreativePlanType
 from app.services.model_settings import get_runtime_settings
 from app.services.volcengine import VolcengineCredentialsError, parse_access_key_pair, signed_json_headers
 
+# 自定义异常
 class ImageGenerationNotConfiguredError(RuntimeError):
     pass
 class ImageGenerationError(RuntimeError):
     pass
-
 
 
 # 1 判断图片配置是否完整
@@ -31,15 +31,16 @@ def generate_main_image_asset(creative_plan:CreativePlan,
     *,settings:Settings | None=None) -> dict[str,Any]:
     settings=settings or get_runtime_settings()
     # 1 参数校验
+    # 校验图片大模型配置是否都存在
     if not is_image_generation_configured(settings):
         raise ImageGenerationNotConfiguredError("Image generation provider is not configured.")
-    if creative_plan.type!=CreativePlanType.MAIN_IMAGE:
+    # 校验方案是不是图片方案
+    if creative_plan.type != CreativePlanType.MAIN_IMAGE:
         raise ImageGenerationError("Only main image plans can generate image assets.")
 
     # 2 构建并且清洗 prompt，
     # 减少不可见字符和特殊货币符号导致接口解析失败
-    prompt=_sanitize_image_prompt(
-                 _main_image_prompt(creative_plan))
+    prompt=_sanitize_image_prompt(_main_image_prompt(creative_plan))
     # 3 调用即梦接口创建图片任务，返回task_id
     task_id=_create_jimeng_image_task(prompt,settings)
     # 4 轮询jimeng图片任务
@@ -59,8 +60,7 @@ def generate_main_image_asset(creative_plan:CreativePlan,
         "created_at": int(time.time()),}
 
 ## 创建jimeng图片任务
-def _create_jimeng_image_task(prompt:str,
-                  settings:Settings)->str:
+def _create_jimeng_image_task(prompt:str, settings:Settings)->str:
     # 1024*1024 =》 1024  1024
     width,height=_parse_image_size(
                      settings.image_size)
@@ -83,13 +83,13 @@ def _create_jimeng_image_task(prompt:str,
         raise ImageGenerationError("Jimeng image response did not contain task_id.")
     return task_id
 
-# 发送请求即梦方法
+# 发送请求给即梦, 然后获得一个 task_id, 拿着 task_id 去另一个接口轮询查询完成情况
 def _post_jimeng_json(*,settings:Settings,
          action:str, payload:dict[str,Any],
          timeout: int,) -> dict[str, Any]:
     try:
-        access_key,secret_key=(
-            parse_access_key_pair(settings.image_api_key))
+        # 从配置文件获取 access key 和 secret key, 调用方法生成签名
+        access_key,secret_key=(parse_access_key_pair(settings.image_api_key))
     except VolcengineCredentialsError as exc:
         raise ImageGenerationNotConfiguredError(str(exc)) from exc
 
@@ -105,13 +105,20 @@ def _post_jimeng_json(*,settings:Settings,
         access_key=access_key,
         secret_key=secret_key,
         method="POST",
-        url=base_url,query=query,
-        body=body,)
+        url=base_url,
+        query=query,
+        body=body
+    )
 
     try:
         with httpx.Client(timeout=timeout) as client:
-            response=client.post(base_url,params=query,
-                        content=body,headers=headers)
+            response=client.post(
+                base_url,
+                params=query, # 放路径拼接的参数
+                content=body, # 请求体中的参数
+                headers=headers # 放签名
+            )
+            # 判断请求是否成功，根据状态码 200
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPStatusError as exc:
@@ -127,13 +134,15 @@ def _post_jimeng_json(*,settings:Settings,
     return data
 
 # 轮询jimeng图片任务
-def _poll_jimeng_image_task(task_id:str,
-             settings:Settings)->dict[str,Any]:
-    payload = {"req_key":settings.image_model,
+def _poll_jimeng_image_task(task_id:str, settings:Settings)->dict[str,Any]:
+    payload = {
+        "req_key":settings.image_model,
         "task_id": task_id,
         "req_json": json.dumps(
               {"return_url": True},
-                 ensure_ascii=False),}
+                 ensure_ascii=False
+        )
+    }
     max_attempts = max(getattr(settings, "image_poll_max_attempts", 20) or 20, 1)
     interval = max(getattr(settings, "image_poll_interval_seconds", 5) or 5, 1)
 
@@ -173,8 +182,6 @@ def _download_generated_image(image_url:str)->str:
     output_path.write_bytes(response.content)
     return f"/uploads/generated/{filename}"
 
-
-##############################################################
 # 提取jimeng任务id
 def _extract_jimeng_task_id(data:dict[str,Any])->str:
     for container in (data.get("data"),data.get("Result"),

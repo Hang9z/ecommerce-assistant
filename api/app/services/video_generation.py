@@ -38,8 +38,7 @@ def generate_video_asset(
               CreativePlanType.VIDEO_SCRIPT):
         raise VideoGenerationError("Only video script plans can generate video assets.")
 
-    prompt = _sanitize_video_prompt(
-                _video_prompt(creative_plan))
+    prompt = _sanitize_video_prompt(_video_prompt(creative_plan))
     task_id = create_jimeng_video_task(prompt, settings, creative_plan.content)
     result = poll_jimeng_video_task(task_id, settings)
     video_url = _extract_jimeng_video_url(result)
